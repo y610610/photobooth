@@ -48,14 +48,7 @@ input[type=text]{width:100%;padding:10px;border-radius:6px;border:1px solid #6d6
 .sw[aria-pressed=true]{outline:3px solid #ffd36b;outline-offset:2px}
 #clip{width:100%;border-radius:8px;background:#000;margin-bottom:12px}
 #msg{color:#ffd9a0;font-size:14px;text-align:center}
-#printarea{display:none}
-@media print{
-  @page{size:100mm 148mm;margin:0}
-  body{background:none}
-  main{display:none}
-  #printarea{display:block}
-  #printarea img{display:block;width:100mm;height:147mm;object-fit:contain}
-}
+button:disabled{opacity:.55;cursor:default}
 </style>
 </head>
 <body>
@@ -81,7 +74,8 @@ input[type=text]{width:100%;padding:10px;border-radius:6px;border:1px solid #6d6
     <div class="tag">PHOTOS HERE ⬇</div>
     <div class="slot"><div class="roller"></div><div class="tray"><canvas id="result" aria-label="完成的相片"></canvas></div></div>
     <div class="hint">點相片上的某一格，可以只重拍那一張</div>
-    <div class="row"><button id="edit" aria-expanded="false">✨ 去編輯</button><button id="save">儲存電子版</button><button id="print">🖨 列印</button></div>
+    <div class="row"><button id="edit" aria-expanded="false">✨ 去編輯</button><button id="save">儲存電子版</button><button id="print">🖨 傳去列印</button></div>
+    <div class="hint" id="printstatus" role="status">按「傳去列印」後，這張照片會上傳到列印用的 Google Drive</div>
     <div class="panel" id="editor" hidden>
       <div class="label">版型</div><div class="row" id="e-layout"></div>
       <div class="label">框色</div><div class="row" id="e-color"></div>
@@ -96,7 +90,6 @@ input[type=text]{width:100%;padding:10px;border-radius:6px;border:1px solid #6d6
     <button id="again">↺ 再拍一組</button>
   </section>
 </main>
-<div id="printarea"><img id="printimg" alt=""></div>
 
 <script>
 'use strict';
@@ -339,7 +332,46 @@ $('result').onclick=e=>{
 $('edit').onclick=()=>{ const ed=$('editor'); ed.hidden=!ed.hidden; $('edit').setAttribute('aria-expanded',!ed.hidden); };
 $('save').onclick=()=>{ const c=document.createElement('canvas'); renderSheet(c); c.toBlob(b=>saveFile(b,`photobooth-${Date.now()}.png`),'image/png'); };
 $('saveclip').onclick=()=>clipBlob && saveFile(clipBlob, `photobooth-${Date.now()}.${clipBlob.type.includes('mp4')?'mp4':'webm'}`);
-$('print').onclick=async()=>{ const img=$('printimg'); img.src=printSheet().toDataURL('image/jpeg',.95); await img.decode(); window.print(); };
+
+// ---------- 傳去列印 ----------
+// 設定連結：網址後面加 #gas=<部署網址>&key=<UPLOAD_KEY>，只要開一次，之後記在這支手機
+function readSetup(){
+  const q=new URLSearchParams(location.hash.slice(1)), gas=q.get('gas'), key=q.get('key');
+  if(!gas||!key) return;
+  history.replaceState(null,'',location.pathname+location.search);
+  // 只接受 Apps Script 網址，避免別人給的連結把照片導到其他地方
+  if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(gas)) return;
+  try{ localStorage.setItem('booth-print',JSON.stringify({gas,key})); $('msg').textContent='列印設定完成'; }
+  catch{ $('msg').textContent='這個瀏覽器存不了列印設定（可能是無痕模式）'; }
+}
+readSetup(); addEventListener('hashchange', readSetup); // 頁面已開著時貼上設定連結也要生效
+function printConfig(){ try{ return JSON.parse(localStorage.getItem('booth-print')); }catch{ return null; } }
+let lastJob=null; // {image,id}：同一張重按沿用編號，後端就不會印兩次
+async function gas(cfg, body){
+  const res=await fetch(cfg.gas,{method:'POST', body:JSON.stringify({...body,key:cfg.key})}); // 字串 body = text/plain，不觸發 preflight
+  const data=await res.json();
+  if(!data.ok) throw new Error(data.message);
+  return data;
+}
+$('print').onclick=async()=>{
+  const cfg=printConfig(), say=t=>$('printstatus').textContent=t;
+  if(!cfg) return say('這支裝置還沒設定列印，請先開一次列印設定連結');
+  const image=printSheet().toDataURL('image/jpeg',.92);
+  if(lastJob?.image!==image) lastJob={image, id:crypto.randomUUID()};
+  const {id}=lastJob;
+  $('print').disabled=true; say('上傳中…');
+  try{
+    let {state}=await gas(cfg,{action:'submit',id,image}), message='';
+    for(let i=0;i<60 && (state==='queued'||state==='printing');i++){
+      say(state==='queued'?'排隊中，等列印電腦領取…':'列印電腦處理中…');
+      await sleep(4000);
+      ({state,message}=await gas(cfg,{action:'status',id}));
+    }
+    if(state==='sent'||state==='check') lastJob=null; // 再按就是新的一張
+    say({sent:'已送到印表機（再按一次會多印一張）', failed:'列印失敗：'+message+'（可以再按一次）', check:'請到印表機確認：'+message+'（沒印出來可以再按一次）'}[state] || '還在排隊，請確認列印電腦有開著');
+  }catch(e){ say('沒傳成功：'+(e.message||'網路問題')+'（可以再按一次，不會重複印）'); }
+  $('print').disabled=false;
+};
 $('again').onclick=()=>{ state.shots=[]; clipBlob=null; $('editor').hidden=true; $('msg').textContent=''; show('home'); };
 $('pick').onclick=()=>$('files').click();
 $('files').onchange=async e=>{
