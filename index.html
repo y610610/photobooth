@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小木屋拍貼機</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{min-height:100%}
+body{font-family:"Microsoft JhengHei","PingFang TC",system-ui,sans-serif;color:#f3e6d3;
+  background:#2a170e repeating-linear-gradient(90deg,#3d2317 0 3px,#4a2b1c 3px 11px,#412619 11px 14px,#4e2f1f 14px 27px,#38200f 27px 29px);}
+main{max-width:440px;margin:0 auto;padding:16px 16px 40px;display:flex;flex-direction:column;gap:14px;align-items:center}
+[hidden]{display:none!important}
+.sign{width:100%;text-align:center;padding:9px;border-radius:40px;font:700 20px Georgia,serif;letter-spacing:4px;color:#4a2b12;
+  background:linear-gradient(#f7dc9a,#c99a4b 55%,#e8c274);border:3px solid #8a6330;box-shadow:0 4px 10px #0007}
+.tag{font-size:12px;letter-spacing:2px;padding:4px 14px;border-radius:4px;background:linear-gradient(#ddd6cb,#a49b8d);color:#3a2c1e;font-weight:700}
+.panel{width:100%;background:#0003;border:1px solid #0006;box-shadow:inset 0 1px #fff2,0 3px 8px #0005;border-radius:14px;padding:14px;text-align:center}
+.row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;width:100%}
+button{font-family:inherit;font-size:15px;font-weight:700;color:#38291a;border:1px solid #6d645a;border-radius:7px;padding:11px 18px;cursor:pointer;
+  background:linear-gradient(#f4f0e8,#bdb4a6);box-shadow:0 3px 0 #6b6257,0 4px 8px #0006}
+button:active{transform:translateY(2px);box-shadow:0 1px 0 #6b6257}
+button:focus-visible{outline:3px solid #ffd36b;outline-offset:2px}
+button[aria-pressed=true]{background:linear-gradient(#f7dc9a,#d3a655)}
+.big{font-size:19px;padding:14px 40px}
+canvas,video{display:block;max-width:100%}
+.choice{display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px}
+.choice canvas{height:150px;width:auto;box-shadow:0 3px 8px #0007}
+#finder{position:relative;width:100%;background:#d8d3ca;padding:10px 10px 34px;border-radius:10px;box-shadow:0 6px 16px #0008}
+#view{width:auto;margin:0 auto;max-height:calc(100dvh - 350px);min-height:180px;background:#222;border-radius:4px}
+#count{position:absolute;inset:0;display:grid;place-items:center;font:700 110px Georgia,serif;color:#fff;text-shadow:0 4px 20px #000;pointer-events:none}
+#flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;border-radius:10px}
+#flash.on{animation:flash .45s}
+@keyframes flash{0%{opacity:1}100%{opacity:0}}
+#shotinfo{position:absolute;bottom:7px;left:0;right:0;text-align:center;color:#4a3b2a;font-size:14px}
+#thumbs{display:flex;gap:6px;justify-content:center;min-height:66px}
+#thumbs canvas{height:66px;width:auto;border:3px solid #fff;border-radius:2px}
+.slot{width:100%;max-width:340px;background:linear-gradient(115deg,#6d655a,#a9a092 30%,#5d564c 70%,#8b8376);border-radius:8px;padding:16px;box-shadow:inset 0 0 14px #0009,0 8px 18px #0008}
+.roller{height:24px;border-radius:12px;background:linear-gradient(#111,#777 45%,#111);position:relative;z-index:2;box-shadow:0 5px 6px #000a}
+.tray{overflow:hidden;margin-top:-12px;padding:12px 8px 22px;min-height:300px}
+#result{margin:0 auto;box-shadow:0 5px 14px #0009;cursor:pointer;height:auto;max-height:520px;width:auto}
+#result.eject{animation:eject 3.2s cubic-bezier(.3,.1,.3,1) both}
+@keyframes eject{from{transform:translateY(-104%)}to{transform:none}}
+@media (prefers-reduced-motion:reduce){#result.eject{animation:none}#flash.on{animation:none}}
+.hint{font-size:12px;opacity:.75}
+.label{font-size:13px;margin:10px 0 6px;text-align:left}
+input[type=text]{width:100%;padding:10px;border-radius:6px;border:1px solid #6d645a;font:15px inherit;font-family:inherit}
+.sw{width:34px;height:34px;padding:0;border-radius:50%}
+.sw[aria-pressed=true]{outline:3px solid #ffd36b;outline-offset:2px}
+#clip{width:100%;border-radius:8px;background:#000;margin-bottom:12px}
+#msg{color:#ffd9a0;font-size:14px;text-align:center}
+#printarea{display:none}
+@media print{
+  @page{size:100mm 148mm;margin:0}
+  body{background:none}
+  main{display:none}
+  #printarea{display:block}
+  #printarea img{display:block;width:100mm;height:147mm;object-fit:contain}
+}
+</style>
+</head>
+<body>
+<main>
+  <div class="sign">PHOTOBOOTH</div>
+  <p id="msg" role="alert"></p>
+
+  <section id="home" class="row">
+    <div class="panel">選一種相片版型，每次自動連拍 4 張</div>
+    <div class="row" id="layouts"></div>
+    <div class="row"><button class="big" id="start">📸 開始拍照</button><button id="pick">從相簿選 4 張</button></div>
+    <input type="file" id="files" accept="image/*" multiple hidden>
+  </section>
+  
+  <section id="shoot" class="row" hidden>
+    <div class="row"><button id="quit">✕ 離開</button><button id="flip">⟲ 切換鏡頭</button></div>
+    <div id="finder"><canvas id="view"></canvas><div id="count"></div><div id="flash"></div><div id="shotinfo"></div></div>
+    <div id="thumbs"></div>
+    <button class="big" id="shutter">開始倒數</button>
+  </section>
+
+  <section id="done" class="row" hidden>
+    <div class="tag">PHOTOS HERE ⬇</div>
+    <div class="slot"><div class="roller"></div><div class="tray"><canvas id="result" aria-label="完成的相片"></canvas></div></div>
+    <div class="hint">點相片上的某一格，可以只重拍那一張</div>
+    <div class="row"><button id="edit" aria-expanded="false">✨ 去編輯</button><button id="save">儲存電子版</button><button id="print">🖨 列印</button></div>
+    <div class="panel" id="editor" hidden>
+      <div class="label">版型</div><div class="row" id="e-layout"></div>
+      <div class="label">框色</div><div class="row" id="e-color"></div>
+      <div class="label">濾鏡</div><div class="row" id="e-filter"></div>
+      <div class="label"><label for="caption">下方文字</label></div><input type="text" id="caption" maxlength="24">
+    </div>
+    <div class="panel" id="clipbox" hidden>
+      <div class="label" style="text-align:center">花絮影片</div>
+      <video id="clip" controls playsinline muted loop></video>
+      <button id="saveclip">分享並儲存影片</button>
+    </div>
+    <button id="again">↺ 再拍一組</button>
+  </section>
+</main>
+<div id="printarea"><img id="printimg" alt=""></div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const today = new Date().toLocaleDateString('sv').replaceAll('-', '.');
+
+// 版型：W×H 為輸出像素，cells 為每張照片位置
+const LAYOUTS = {
+  grid:  {name:'拍立得 2×2', W:1200, H:1800, cells:[0,1,2,3].map(i=>[60+(i%2)*550, 60+Math.floor(i/2)*750, 530, 730])},
+  strip: {name:'底片長條 4 格', W:600, H:1800, cells:[0,1,2,3].map(i=>[55, 60+i*400, 490, 380])}
+};
+const COLORS = {'#fbfaf5':'奶白', '#8e0f18':'酒紅', '#17171a':'黑', '#f3c9d0':'櫻花粉', '#a9bfa4':'鼠尾草綠', '#b9d4ea':'天空藍'};
+const FILTERS = {none:'原色', soft:'柔亮', mono:'黑白', film:'復古'};
+
+const state = {layout:'grid', color:'#fbfaf5', filter:'none', caption:'Forever yours ・ '+today, shots:[]};
+let stream=null, facing='user', session=0, retake=-1, busy=false;
+let recorder=null, chunks=[], clipBlob=null, rec=null, opening=false;
+
+// ---------- 繪圖 ----------
+function drawCover(g, src, x, y, w, h){
+  const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height;
+  const s = Math.max(w/sw, h/sh), cw = w/s, ch = h/s;
+  g.drawImage(src, (sw-cw)/2, (sh-ch)/2, cw, ch, x, y, w, h);
+}
+// 濾鏡直接改像素：canvas 的 ctx.filter 在 iPhone Safari 不支援
+function applyFilter(g, x, y, w, h, f){
+  if(f==='none') return;
+  const img = g.getImageData(x,y,w,h), d = img.data;
+  for(let i=0;i<d.length;i+=4){
+    let r=d[i], gr=d[i+1], b=d[i+2];
+    const l = .3*r+.59*gr+.11*b;
+    if(f==='mono'){ r=gr=b=(l-128)*1.1+132; }
+    else if(f==='soft'){ r=r*.92+32; gr=gr*.92+27; b=b*.92+26; }
+    else { r=(r*.75+l*.25)*.95+28; gr=(gr*.75+l*.25)*.92+18; b=(b*.75+l*.25)*.82+16; }
+    d[i]=r; d[i+1]=gr; d[i+2]=b;
+  }
+  g.putImageData(img,x,y);
+}
+function renderSheet(canvas, key=state.layout){
+  const L = LAYOUTS[key], g = canvas.getContext('2d', {willReadFrequently:true});
+  canvas.width=L.W; canvas.height=L.H;
+  g.fillStyle=state.color; g.fillRect(0,0,L.W,L.H);
+  L.cells.forEach(([x,y,w,h], i)=>{
+    const shot = state.shots[i];
+    if(shot){ drawCover(g, shot, x,y,w,h); applyFilter(g,x,y,w,h,state.filter); }
+    else { g.fillStyle='#8886'; g.fillRect(x,y,w,h); }
+  });
+  const n = parseInt(state.color.slice(1),16);
+  const dark = ((n>>16)*.3 + ((n>>8)&255)*.59 + (n&255)*.11) < 128;
+  g.fillStyle = dark ? '#fbf3e4' : '#4a3426';
+  g.textAlign='center'; g.textBaseline='middle';
+  g.font = `italic ${key==='grid'?58:38}px Georgia, "Microsoft JhengHei", serif`;
+  g.fillText(state.caption, L.W/2, key==='grid'?1672:1722, L.W-60);
+}
+
+// ---------- 畫面切換與相機 ----------
+function show(id){ ['home','shoot','done'].forEach(s=>$(s).hidden = s!==id); scrollTo(0,0); }
+function stopCamera(){ if(stream) stream.getTracks().forEach(t=>t.stop()); stream=null; $('video-src')?.remove(); }
+async function openCamera(){
+  stopCamera();
+  if(!navigator.mediaDevices?.getUserMedia) throw new Error('insecure');
+  stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:facing, width:{ideal:1920}, height:{ideal:1440}}, audio:false});
+  const v = document.createElement('video');
+  v.id='video-src'; v.muted=true; v.playsInline=true; v.srcObject=stream;
+  v.style.cssText='position:fixed;width:2px;height:2px;opacity:0;pointer-events:none';
+  document.body.append(v);
+  await v.play();
+}
+// 把相機畫面（鏡像後）畫進 canvas；取景、拍照、花絮共用
+function paint(canvas){
+  const v=$('video-src'); if(!v || !v.videoWidth) return false;
+  const g=canvas.getContext('2d');
+  g.save();
+  if(facing==='user'){ g.translate(canvas.width,0); g.scale(-1,1); }
+  drawCover(g, v, 0,0,canvas.width,canvas.height);
+  g.restore();
+  return true;
+}
+function loop(my){
+  if(my!==session) return;
+  if(paint($('view')) && rec){
+    const g=rec.getContext('2d');
+    g.drawImage($('view'),0,0,rec.width,rec.height);
+    const c=$('count').textContent;
+    if(c){ g.fillStyle='#fff'; g.font='700 140px Georgia'; g.textAlign='center'; g.textBaseline='middle'; g.shadowColor='#000'; g.shadowBlur=18; g.fillText(c,rec.width/2,rec.height/2); g.shadowBlur=0; }
+  }
+  requestAnimationFrame(()=>loop(my));
+}
+async function enterShoot(){
+  if(opening) return; // 等相機權限時忽略重複點擊，避免多開一條關不掉的串流
+  opening=true;
+  const [,, w,h] = LAYOUTS[state.layout].cells[0];
+  $('view').width = w*2; $('view').height = h*2;
+  $('msg').textContent='';
+  try{ await openCamera(); }
+  catch(e){
+    const back = retake>=0; // 重拍失敗要回成品頁，不能丟掉已拍好的照片
+    leaveShoot();
+    $('msg').textContent = e.message==='insecure'
+      ? '這個開啟方式不能用相機（需要 https 或本機開啟）。可以改按「從相簿選 4 張」。'
+      : e.name==='NotAllowedError' ? '相機權限被拒絕。請在網址列允許相機，或改按「從相簿選 4 張」。'
+      : '找不到可用的相機。可以改按「從相簿選 4 張」。';
+    if(back){ show('done'); redraw(); } else show('home');
+    return;
+  }
+  finally{ opening=false; }
+  const my=++session;
+  show('shoot'); busy=false;
+  $('shutter').disabled=$('flip').disabled=false;
+  $('shutter').textContent = retake<0 ? '開始倒數' : `重拍第 ${retake+1} 張`;
+  $('shotinfo').textContent = retake<0 ? '準備好就按下面的按鈕' : `重拍第 ${retake+1} 張`;
+  drawThumbs(); loop(my);
+}
+function drawThumbs(){
+  $('thumbs').replaceChildren(...state.shots.filter(Boolean).map(s=>{
+    const c=document.createElement('canvas'); c.width=s.width/6; c.height=s.height/6;
+    c.getContext('2d').drawImage(s,0,0,c.width,c.height); return c;
+  }));
+}
+
+// ---------- 花絮錄影（一支錄影機，拍照空檔暫停） ----------
+function startRecorder(){
+  recorder=null; chunks=[];
+  if(!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) return;
+  const type=['video/mp4','video/webm;codecs=vp9','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+  if(!type) return;
+  rec=document.createElement('canvas');
+  rec.width=640; rec.height=Math.round(640*$('view').height/$('view').width/2)*2;
+  paint(rec);
+  recorder=new MediaRecorder(rec.captureStream(30), {mimeType:type});
+  recorder.ondataavailable=e=>{ if(e.data.size) chunks.push(e.data); };
+  recorder.start(500);
+}
+function finishRecorder(){
+  const r=recorder; recorder=null; rec=null;
+  if(!r || r.state==='inactive') return Promise.resolve();
+  return new Promise(done=>{
+    r.onstop=()=>{ clipBlob=new Blob(chunks,{type:r.mimeType}); done(); };
+    r.stop();
+  });
+}
+
+// ---------- 拍攝流程 ----------
+const sleep = ms => new Promise(r=>setTimeout(r,ms));
+async function capture(){
+  if(busy) return; busy=true;
+  const my=session, single=retake>=0;
+  $('shutter').disabled=$('flip').disabled=true;
+  if(!single){ state.shots=[]; clipBlob=null; drawThumbs(); startRecorder(); }
+  for(const i of single ? [retake] : [0,1,2,3]){
+    $('shotinfo').textContent = `第 ${i+1} 張 / 4`;
+    if(recorder?.state==='paused') recorder.resume();
+    for(let n=3;n>0;n--){ $('count').textContent=n; await sleep(1000); if(my!==session) return; }
+    $('count').textContent='';
+    const shot=document.createElement('canvas');
+    shot.width=$('view').width; shot.height=$('view').height;
+    if(!paint(shot)){ $('shotinfo').textContent='相機沒有畫面，請離開後再試'; busy=false; return; }
+    state.shots[i]=shot;
+    $('flash').classList.remove('on'); void $('flash').offsetWidth; $('flash').classList.add('on');
+    drawThumbs();
+    await sleep(700); if(my!==session) return;
+    if(recorder?.state==='recording') recorder.pause();
+    await sleep(500); if(my!==session) return;
+  }
+  await finishRecorder();
+  if(my!==session) return;
+  leaveShoot(); showResult();
+}
+function leaveShoot(){ session++; busy=false; retake=-1; $('count').textContent=''; stopCamera(); }
+
+// ---------- 成品頁 ----------
+function redraw(){ renderSheet($('result')); syncButtons(); }
+function showResult(){
+  show('done'); redraw();
+  const c=$('result'); c.classList.remove('eject'); void c.offsetWidth; c.classList.add('eject');
+  $('clipbox').hidden=!clipBlob;
+  if(clipBlob){ URL.revokeObjectURL($('clip').src); $('clip').src=URL.createObjectURL(clipBlob); $('clip').play().catch(()=>{}); }
+}
+async function saveFile(blob, name){
+  const file=new File([blob], name, {type:blob.type});
+  if(matchMedia('(pointer:coarse)').matches && navigator.canShare?.({files:[file]})){
+    try{ await navigator.share({files:[file]}); return; }
+    catch(e){ if(e.name==='AbortError') return; }
+  }
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob); a.download=name; document.body.append(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 10000);
+}
+// 列印用 4×6：長條版型左右放兩條，印完從中間裁開
+function printSheet(){
+  const sheet=document.createElement('canvas'); renderSheet(sheet);
+  if(state.layout!=='strip') return sheet;
+  const two=document.createElement('canvas'); two.width=1200; two.height=1800;
+  const g=two.getContext('2d'); g.drawImage(sheet,0,0); g.drawImage(sheet,600,0);
+  return two;
+}
+
+// ---------- 按鈕 ----------
+function toggles(box, map, key, swatch){
+  $(box).replaceChildren(...Object.entries(map).map(([value,label])=>{
+    const b=document.createElement('button');
+    b.dataset.key=key; b.dataset.value=value;
+    if(swatch){ b.className='sw'; b.style.background=value; b.title=label; b.setAttribute('aria-label',label); }
+    else b.textContent=label;
+    b.onclick=()=>{ state[key]=value; redraw(); };
+    return b;
+  }));
+}
+function syncButtons(){
+  document.querySelectorAll('[data-key]').forEach(b=>b.setAttribute('aria-pressed', state[b.dataset.key]===b.dataset.value));
+}
+const names = Object.fromEntries(Object.entries(LAYOUTS).map(([k,v])=>[k,v.name]));
+toggles('e-layout', names, 'layout'); toggles('e-color', COLORS, 'color', true); toggles('e-filter', FILTERS, 'filter');
+$('layouts').replaceChildren(...Object.keys(LAYOUTS).map(k=>{
+  const b=document.createElement('button'), c=document.createElement('canvas');
+  b.className='choice'; b.dataset.key='layout'; b.dataset.value=k;
+  renderSheet(c,k); b.append(c, LAYOUTS[k].name);
+  b.onclick=()=>{ state.layout=k; state.color = k==='strip' ? '#8e0f18' : '#fbfaf5'; syncButtons(); };
+  return b;
+}));
+syncButtons();
+
+$('caption').value=state.caption;
+$('caption').oninput=e=>{ state.caption=e.target.value; renderSheet($('result')); };
+$('start').onclick=()=>{ retake=-1; state.shots=[]; clipBlob=null; enterShoot(); };
+$('shutter').onclick=capture;
+$('flip').onclick=()=>{ facing = facing==='user'?'environment':'user'; enterShoot(); };
+$('quit').onclick=async()=>{
+  if(opening) return;
+  const wasRetake=retake>=0;
+  await finishRecorder(); leaveShoot();
+  if(wasRetake) showResult(); else { state.shots=[]; clipBlob=null; show('home'); }
+};
+$('result').onclick=e=>{
+  const c=e.currentTarget, r=c.getBoundingClientRect();
+  const x=(e.clientX-r.left)*c.width/r.width, y=(e.clientY-r.top)*c.height/r.height;
+  const i=LAYOUTS[state.layout].cells.findIndex(([cx,cy,w,h])=>x>=cx&&x<=cx+w&&y>=cy&&y<=cy+h);
+  if(i>=0){ retake=i; enterShoot(); }
+};
+$('edit').onclick=()=>{ const ed=$('editor'); ed.hidden=!ed.hidden; $('edit').setAttribute('aria-expanded',!ed.hidden); };
+$('save').onclick=()=>{ const c=document.createElement('canvas'); renderSheet(c); c.toBlob(b=>saveFile(b,`photobooth-${Date.now()}.png`),'image/png'); };
+$('saveclip').onclick=()=>clipBlob && saveFile(clipBlob, `photobooth-${Date.now()}.${clipBlob.type.includes('mp4')?'mp4':'webm'}`);
+$('print').onclick=async()=>{ const img=$('printimg'); img.src=printSheet().toDataURL('image/jpeg',.95); await img.decode(); window.print(); };
+$('again').onclick=()=>{ state.shots=[]; clipBlob=null; $('editor').hidden=true; $('msg').textContent=''; show('home'); };
+$('pick').onclick=()=>$('files').click();
+$('files').onchange=async e=>{
+  const files=[...e.target.files].slice(0,4); e.target.value='';
+  if(!files.length) return;
+  try{
+    const imgs=await Promise.all(files.map(async f=>{
+      const url=URL.createObjectURL(f), img=new Image(); img.src=url;
+      await img.decode(); URL.revokeObjectURL(url);
+      const s=Math.min(1, 1600/Math.max(img.width,img.height)), c=document.createElement('canvas');
+      c.width=img.width*s; c.height=img.height*s; c.getContext('2d').drawImage(img,0,0,c.width,c.height); return c;
+    }));
+    state.shots=[0,1,2,3].map(i=>imgs[i%imgs.length]); // 不足 4 張就輪流重複
+    clipBlob=null; $('msg').textContent=''; showResult();
+  }catch{ $('msg').textContent='有照片讀不出來（可能是 HEIC 格式），請換 JPG 或 PNG。'; }
+};
+</script>
+</body>
+</html>
